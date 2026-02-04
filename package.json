@@ -11,8 +11,12 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "docx": "^8.5.0",
+    "mammoth": "^1.8.0",
     "next": "^14.2.0",
     "openai": "^4.52.0",
+    "pdf-parse": "^1.1.1",
+    "pdfkit": "^0.16.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "sharp": "^0.33.0",
@@ -20,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "@types/pdfkit": "^0.13.2",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "autoprefixer": "^10.4.0",

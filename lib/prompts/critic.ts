@@ -41,6 +41,15 @@ Return STRICT JSON:
     }
   ],
   "suggested_fixes": ["short actionable fix"],
+  "suggested_fix_actions": [
+    {
+      "id": "fix_1",
+      "label": "short label",
+      "action_type": "edit_labels" | "remove_node" | "add_edge" | "remove_edge" | "mark_inferred" | "request_info",
+      "patch": {"nodeId": "c1", "newLabel": "Updated label"},
+      "requires_user_input": false
+    }
+  ],
   "revised_layout_json": "MUST BE A STRING. If critical: FULL corrected layout JSON as a JSON string. Else: exactly 'No changes needed.'"
 }
 

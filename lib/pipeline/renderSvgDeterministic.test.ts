@@ -78,4 +78,13 @@ describe("renderSvgDeterministic visual sanity checks", () => {
       expect(svg).toContain(`data-node-id="${node.id}"`);
     }
   });
+
+  it("does not truncate labels when labelStrict is true", async () => {
+    const layout = createMockStylistLayout("Clean");
+    layout.nodes[0].label = "This is a very long label that should not truncate";
+    const layoutJson = JSON.stringify(layout);
+
+    const svg = await renderSvgDeterministic(layoutJson, { labelStrict: true });
+    expect(svg).toContain(layout.nodes[0].label);
+  });
 });

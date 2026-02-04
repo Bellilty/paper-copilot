@@ -7,11 +7,13 @@ import { safeParseCriticOutput } from "@/lib/schema/criticSchema";
 import { renderSvgDeterministic } from "@/lib/pipeline/renderSvgDeterministic";
 import { clientToSvgCoords } from "@/lib/utils/coordinateUtils";
 import { applyVisualOnlyPatch, sameTopology } from "@/lib/utils/layoutDiff";
+import { applySuggestedFix, type SuggestedFixAction } from "@/lib/utils/criticPatches";
 
 export interface Critique {
   severity: "none" | "minor" | "critical";
   issues?: { type: string; description: string }[];
   suggested_fixes?: string[];
+  suggested_fix_actions?: SuggestedFixAction[];
   revised_layout_json?: string;
 }
 
@@ -90,6 +92,8 @@ export function VariantCard({
   const [criticValidation, setCriticValidation] = useState<string | null>(null);
   const [criticActionMessage, setCriticActionMessage] = useState<string | null>(null);
   const [criticActionError, setCriticActionError] = useState<string | null>(null);
+  const [fixUndoStack, setFixUndoStack] = useState<StylistLayout[]>([]);
+  const [ignoredIssues, setIgnoredIssues] = useState<Record<number, boolean>>({});
   const svgRef = useRef<HTMLDivElement>(null);
   
   // Drag state in refs to avoid re-render jitter
@@ -155,7 +159,7 @@ export function VariantCard({
     }
 
     const revisedText = (criticRevisedText || "").trim();
-    if (revisedText.length > 0) {
+    if (revisedText.length > 0 && !/^no changes needed\.?$/i.test(revisedText)) {
       try {
         const parsed = JSON.parse(revisedText);
         const layoutParse = safeParseStylistLayout(parsed);
@@ -179,10 +183,12 @@ export function VariantCard({
     setCriticValidation(result.ok ? null : result.message);
   }, [editCritic, validateCriticDraft]);
 
-  const revisedLayoutText = useMemo(
-    () => (effectiveCritique.revised_layout_json || "").trim(),
-    [effectiveCritique.revised_layout_json]
-  );
+  const revisedLayoutText = useMemo(() => {
+    const raw = (effectiveCritique.revised_layout_json || "").trim();
+    if (!raw) return "";
+    if (/^no changes needed\.?$/i.test(raw)) return "";
+    return raw;
+  }, [effectiveCritique.revised_layout_json]);
 
   const topologyCheck = useMemo(() => {
     if (!layout || !revisedLayoutText) return { ok: false, reason: "No revised layout." };
@@ -493,6 +499,33 @@ export function VariantCard({
     setCriticActionMessage("Overrides reset.");
   }, []);
 
+  const handleApplySuggestedFix = useCallback(
+    async (fix: SuggestedFixAction) => {
+      if (!layout) return;
+      if (
+        lockLayout &&
+        (fix.action_type === "remove_node" ||
+          fix.action_type === "add_edge" ||
+          fix.action_type === "remove_edge")
+      ) {
+        setCriticActionError("Lock is ON: topology-changing fix is blocked.");
+        return;
+      }
+      setFixUndoStack((prev) => [layout, ...prev].slice(0, 10));
+      const next = applySuggestedFix(layout, fix);
+      await renderAndSetLayout(next);
+      setCriticActionMessage("Applied ✓");
+    },
+    [layout, lockLayout, renderAndSetLayout]
+  );
+
+  const handleUndoFix = useCallback(async () => {
+    const [prev, ...rest] = fixUndoStack;
+    if (!prev) return;
+    setFixUndoStack(rest);
+    await renderAndSetLayout(prev);
+  }, [fixUndoStack, renderAndSetLayout]);
+
   // Delegated drag handlers for SVG nodes (stable across re-renders)
   useEffect(() => {
     if (!editMode || !layout || !svgRef.current) return;
@@ -605,7 +638,7 @@ export function VariantCard({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-2 flex items-center justify-between">
         <h2 className="text-lg font-semibold text-slate-800">{style}</h2>
         <div className="flex gap-2">
           <label className="flex items-center gap-1 text-sm">
@@ -614,7 +647,7 @@ export function VariantCard({
               checked={editMode}
               onChange={(e) => setEditMode(e.target.checked)}
             />
-            <span>Edit</span>
+            <span>Edit layout</span>
           </label>
           <label className="flex items-center gap-1 text-sm">
             <input
@@ -622,9 +655,12 @@ export function VariantCard({
               checked={lockLayout}
               onChange={(e) => setLockLayout(e.target.checked)}
             />
-            <span>Lock</span>
+            <span>Lock layout</span>
           </label>
         </div>
+      </div>
+      <div className="mb-3 text-xs text-slate-500">
+        Edit layout = drag nodes. Lock layout = keep positions on re-run.
       </div>
 
       <div className="mt-3 flex flex-wrap gap-4">
@@ -763,37 +799,53 @@ export function VariantCard({
       </div>
 
       <div className="mt-4 space-y-3">
-        <div className="rounded border border-slate-100 bg-slate-50 p-3 text-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <strong className="text-slate-700">Critic</strong>{" "}
-              <span
-                className={
-                  effectiveCritique.severity === "critical"
-                    ? "text-red-600"
-                    : effectiveCritique.severity === "minor"
-                      ? "text-amber-600"
-                      : "text-slate-600"
-                }
-              >
-                ({effectiveCritique.severity})
-              </span>
+        <details className="rounded border border-slate-100 bg-slate-50 p-3 text-sm">
+          <summary className="cursor-pointer list-none">
+            <div className="flex items-center justify-between">
+              <div>
+                <strong className="text-slate-700">Quality checks</strong>{" "}
+                <span
+                  className={
+                    effectiveCritique.severity === "critical"
+                      ? "text-red-600"
+                      : effectiveCritique.severity === "minor"
+                        ? "text-amber-600"
+                        : "text-slate-600"
+                  }
+                >
+                  ({effectiveCritique.severity})
+                </span>
+                <span className="ml-2 text-xs text-slate-500">
+                  {effectiveCritique.issues?.length ?? 0} issues
+                </span>
+              </div>
+              <div className="text-xs text-slate-500">Click to expand</div>
             </div>
-            <label className="flex items-center gap-1 text-xs text-slate-600">
-              <input
-                type="checkbox"
-                checked={editCritic}
-                onChange={(e) => setEditCritic(e.target.checked)}
-              />
-              Edit Critic
-            </label>
+          </summary>
+
+          <div className="mt-2 text-xs text-slate-500">
+            These checks review clarity and layout. Fixes are optional and safe.
           </div>
 
           {effectiveCritique.issues?.length > 0 && (
-            <ul className="mt-1 list-inside list-disc text-slate-600">
+            <ul className="mt-2 list-inside list-disc text-slate-600">
               {effectiveCritique.issues.map((i, idx) => (
                 <li key={idx}>
-                  [{i.type}] {i.description}
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={!ignoredIssues[idx]}
+                      onChange={() =>
+                        setIgnoredIssues((prev) => ({
+                          ...prev,
+                          [idx]: !prev[idx],
+                        }))
+                      }
+                    />
+                    <span>
+                      [{i.type}] {i.description}
+                    </span>
+                  </label>
                 </li>
               ))}
             </ul>
@@ -805,6 +857,40 @@ export function VariantCard({
               ))}
             </ul>
           )}
+          {effectiveCritique.suggested_fix_actions &&
+            effectiveCritique.suggested_fix_actions.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {effectiveCritique.suggested_fix_actions.map((fix) => (
+                  <button
+                    key={fix.id}
+                    type="button"
+                    onClick={() => handleApplySuggestedFix(fix)}
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs hover:bg-slate-50"
+                  >
+                    {fix.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleUndoFix}
+                  disabled={fixUndoStack.length === 0}
+                  className="rounded border border-slate-300 bg-white px-2 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Undo
+                </button>
+              </div>
+            )}
+
+          <div className="mt-2">
+            <label className="flex items-center gap-1 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={editCritic}
+                onChange={(e) => setEditCritic(e.target.checked)}
+              />
+              Advanced: edit checks JSON
+            </label>
+          </div>
 
           {editCritic && (
             <div className="mt-3 space-y-2 rounded border border-slate-200 bg-white p-2">
@@ -879,7 +965,9 @@ export function VariantCard({
           )}
 
           <div className="mt-3 rounded border border-slate-200 bg-white p-2 text-xs">
-            <div className="font-semibold text-slate-700">Critic Actions</div>
+            <div className="font-semibold text-slate-700">
+              Fix issues ({effectiveCritique.issues?.length ?? 0})
+            </div>
             {revisedLayoutText ? (
               <div className="text-emerald-700">Fix available</div>
             ) : (
@@ -931,7 +1019,7 @@ export function VariantCard({
               </div>
             )}
           </div>
-        </div>
+        </details>
 
         {layout && (
           <div className="rounded border border-slate-200 bg-slate-50">
@@ -940,7 +1028,7 @@ export function VariantCard({
               onClick={() => setShowDebug(!showDebug)}
               className="w-full px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100"
             >
-              {showDebug ? "▼" : "▶"} Debug Info
+              {showDebug ? "▼" : "▶"} Debug (advanced)
             </button>
             {showDebug && (
               <div className="border-t border-slate-200 p-3 text-xs">

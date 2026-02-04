@@ -35,12 +35,12 @@ export async function runStylist(
   plannerJson: string,
   planner: PlannerOutput,
   style: DiagramStyle,
-  options?: { retryWithStrictMessage?: boolean }
+  options?: { retryWithStrictMessage?: boolean; labelStrict?: boolean }
 ): Promise<{ layoutJson: string; layout: StylistLayout; usage?: TokenUsage } | { error: string; code?: string }> {
   const system = options?.retryWithStrictMessage
     ? STYLIST_RETRY_SYSTEM
     : STYLIST_SYSTEM;
-  const user = buildStylistUser(plannerJson, style);
+  const user = buildStylistUser(plannerJson, style, options?.labelStrict ?? false);
   let rawOutput: string;
   let usage: TokenUsage | undefined;
   try {

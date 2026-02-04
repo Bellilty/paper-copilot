@@ -73,6 +73,7 @@ CRITICAL REQUIREMENTS:
 - Include EVERY flow listed above exactly once in "edges" array.
 - Use ONLY the allowed component IDs. Never introduce new IDs (e.g., c9).
 - Copy component IDs EXACTLY as given (case-sensitive).
+{{LABEL_STRICTNESS}}
 
 Planner JSON (semantic source of truth — do not alter):
 {{PLANNER_JSON}}
@@ -117,7 +118,11 @@ function safeJsonParse(input: string): any | null {
   }
 }
 
-export function buildStylistUser(plannerJson: string, style: string): string {
+export function buildStylistUser(
+  plannerJson: string,
+  style: string,
+  labelStrict: boolean = false
+): string {
   const parsed = safeJsonParse(plannerJson);
 
   const componentIds: string[] =
@@ -132,8 +137,13 @@ export function buildStylistUser(plannerJson: string, style: string): string {
     componentIds.length > 0 ? componentIds.join(", ") : "(none)";
   const allowedFlows = flows.length > 0 ? flows.join(", ") : "(none)";
 
+  const labelRule = labelStrict
+    ? "LABEL STRICTNESS: Do NOT abbreviate labels. Use full component names from the planner."
+    : "LABELS: minor shortening allowed for readability.";
+
   return STYLIST_USER.replace("{{PLANNER_JSON}}", plannerJson)
     .replace("{{STYLE}}", style)
     .replace("{{ALLOWED_COMPONENT_IDS}}", allowedComponentIds)
-    .replace("{{ALLOWED_FLOWS}}", allowedFlows);
+    .replace("{{ALLOWED_FLOWS}}", allowedFlows)
+    .replace("{{LABEL_STRICTNESS}}", labelRule);
 }

@@ -8,7 +8,25 @@ const issueSchema = z.object({
 export const criticOutputSchema = z.object({
   severity: z.enum(["none", "minor", "critical"]),
   issues: z.array(issueSchema),
-  suggested_fixes: z.array(z.string()),
+  suggested_fixes: z.array(z.string()).optional(),
+  suggested_fix_actions: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        action_type: z.enum([
+          "edit_labels",
+          "remove_node",
+          "add_edge",
+          "remove_edge",
+          "mark_inferred",
+          "request_info",
+        ]),
+        patch: z.unknown().optional(),
+        requires_user_input: z.boolean().optional(),
+      })
+    )
+    .optional(),
   revised_layout_json: z.string(),
 });
 

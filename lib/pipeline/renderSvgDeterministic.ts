@@ -4,7 +4,8 @@ import type { StylistLayout } from "@/lib/schema/stylistSchema";
  * Generate SVG deterministically using ELK.js layout engine with layout JSON.
  */
 export async function renderSvgDeterministic(
-  layoutJson: string
+  layoutJson: string,
+  options?: { labelStrict?: boolean }
 ): Promise<string> {
   let layout: StylistLayout;
   try {
@@ -159,9 +160,12 @@ export async function renderSvgDeterministic(
     
     // Truncate label if too long (rough estimate: ~10 chars per 100px width)
     const maxLabelLength = Math.max(8, Math.floor((nodeLayout.width / 100) * 10));
-    const displayLabel = node.label.length > maxLabelLength 
-      ? node.label.slice(0, maxLabelLength - 3) + "..." 
-      : node.label;
+    const labelStrict = options?.labelStrict ?? false;
+    const displayLabel = labelStrict
+      ? node.label
+      : node.label.length > maxLabelLength
+        ? node.label.slice(0, maxLabelLength - 3) + "..."
+        : node.label;
     
     svgParts.push(
       `<text x="${textX}" y="${textY}" font-family="${layout.theme.fontFamily}" font-size="${layout.theme.fontSize}" text-anchor="middle" dominant-baseline="central" fill="${layout.theme.palette.textColor}">${escapeXml(displayLabel)}</text>`
